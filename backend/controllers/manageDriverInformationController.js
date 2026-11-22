@@ -49,34 +49,10 @@ async function selectDeleteEditInfo(req, res) {
   }
 }
 
-// So warehouse staff can see drivers that were archived (soft deleted).
-async function viewDeletedDriverList(req, res) {
-  try {
-    res.json(await driverModel.findDeleted());
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-}
-
-// Bring an archived driver back into active use.
-async function selectRestoreDriver(req, res) {
-  try {
-    const driver = await driverModel.findById(req.params.id);
-    if (!driver) return res.status(404).json({ error: 'Driver not found' });
-    if (!driver.isDeleted) return res.status(400).json({ error: 'Driver is not deleted.' });
-
-    const restored = await driverModel.restore(req.params.id);
-    res.json(restored);
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-}
 
 router.get('/drivers', viewDriverInfoList);
-router.get('/drivers/deleted', viewDeletedDriverList);
 router.post('/drivers', selectAddNewDriverInfo);
 router.put('/drivers/:id', selectEditDriverInfo);
-router.put('/drivers/:id/restore', selectRestoreDriver);
 router.delete('/drivers/:id', selectDeleteEditInfo);
 
 module.exports = router;

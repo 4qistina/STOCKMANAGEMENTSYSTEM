@@ -54,12 +54,21 @@ async function findAvailable(category, brand, model, client = pool) {
   return result.rows;
 }
 
+// "productStatus" must be one of these — anything else falls back to the
+// quantity-based default so a bad/missing value from the client can't corrupt
+// the column.
+const VALID_STATUSES = ['Available', 'Not Available'];
+
+function resolveStatus(productStatus, qty) {
+  if (VALID_STATUSES.includes(productStatus)) return productStatus;
+  return qty > 0 ? 'Available' : 'Not Available';
+}
+
 // Insert a new product including the optional "productImage".
-// "productQuantity" is the WAREHOUSE quantity (set by Warehouse Staff). It
-// drives "productStatus" automatically — a product with 0 units on hand at
-// the warehouse can't be Available for a Supervisor to order — so any
-// "productStatus" passed in the request body is ignored in favor of this
-// server-computed value.
+// "productQuantity" is the WAREHOUSE quantity (set by Warehouse Staff).
+// "productStatus" is now set manually by Warehouse Staff via the form —
+// if it's missing or invalid, it falls back to the old quantity-based
+// default (0 units => "Not Available") so existing callers still work.
 // "productCode" is generated here too, not supplied by the caller — the
 // final code embeds the new row's productID, which isn't known until after
 // the insert, so this writes a placeholder first and then stamps on the
@@ -71,13 +80,14 @@ async function insert(data, client = pool) {
     productPrice,
     handInStock,
     productQuantity,
+    productStatus,
     prodCatLookupId,
     prodBrandLookupId,
     productImage
   } = data;
 
   const qty = Number(productQuantity) || 0;
-  const productStatus = qty > 0 ? 'Available' : 'Not Available';
+  const status = resolveStatus(productStatus, qty);
 
   const inserted = await client.query(
     `INSERT INTO products
@@ -89,7 +99,7 @@ async function insert(data, client = pool) {
       productPrice,
       handInStock || 0,
       qty,
-      productStatus,
+      status,
       prodCatLookupId,
       prodBrandLookupId,
       productImage || null
@@ -105,9 +115,9 @@ async function insert(data, client = pool) {
 }
 
 // Update an existing product including the optional "productImage".
-// "productQuantity" (warehouse quantity) drives "productStatus"
-// automatically — same rule as insert() above — so any "productStatus"
-// passed in is ignored in favor of the server-computed value.
+// "productStatus" is now set manually by Warehouse Staff via the form —
+// if it's missing or invalid, it falls back to the old quantity-based
+// default (same rule as insert() above).
 async function update(productID, data, client = pool) {
   const {
     productCode,
@@ -115,13 +125,14 @@ async function update(productID, data, client = pool) {
     productPrice,
     handInStock,
     productQuantity,
+    productStatus,
     prodCatLookupId,
     prodBrandLookupId,
     productImage
   } = data;
 
   const qty = Number(productQuantity) || 0;
-  const productStatus = qty > 0 ? 'Available' : 'Not Available';
+  const status = resolveStatus(productStatus, qty);
 
   const result = await client.query(
     `UPDATE products SET
@@ -141,7 +152,7 @@ async function update(productID, data, client = pool) {
       productPrice,
       handInStock || 0,
       qty,
-      productStatus,
+      status,
       prodCatLookupId,
       prodBrandLookupId,
       productImage || null, // $9

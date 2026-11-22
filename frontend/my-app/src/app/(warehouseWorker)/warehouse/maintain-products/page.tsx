@@ -12,8 +12,8 @@ interface Product {
   productPrice: number;
   handInStock: number;
   // Warehouse quantity, managed here by Warehouse Staff. This is the
-  // ceiling on what a Supervisor can order, and it drives productStatus
-  // automatically (0 => "Not Available") — there is no manual status toggle.
+  // ceiling on what a Supervisor can order. productStatus is now a
+  // manually-set field (see below) rather than purely derived from this.
   productQuantity: number;
   productStatus: string;
   productImage?: string | null;
@@ -39,6 +39,7 @@ const EMPTY_FORM = {
   productModel: "",
   productPrice: "",
   productQuantity: "0",
+  productStatus: "Available",
   prodCatLookupId: "",
   prodBrandLookupId: "",
   productImage: "",
@@ -313,6 +314,7 @@ export default function MaintainProductPage() {
       productModel: p.productModel ?? "",
       productPrice: String(p.productPrice ?? ""),
       productQuantity: String(p.productQuantity ?? "0"),
+      productStatus: p.productStatus ?? "Available",
       prodCatLookupId: p.prodCatLookupId ? String(p.prodCatLookupId) : "",
       prodBrandLookupId: p.prodBrandLookupId ? String(p.prodBrandLookupId) : "",
       productImage: p.productImage ?? "",
@@ -335,6 +337,7 @@ export default function MaintainProductPage() {
       !form.productPrice.trim() ||
       !form.prodCatLookupId ||
       !form.prodBrandLookupId ||
+      !form.productStatus.trim() ||
       form.productQuantity.trim() === "" ||
       !form.productImage.trim()
     ) {
@@ -366,6 +369,7 @@ export default function MaintainProductPage() {
         productModel: form.productModel.trim(),
         productPrice: Number(form.productPrice),
         productQuantity: Number(form.productQuantity) || 0,
+        productStatus: form.productStatus,
         prodCatLookupId: form.prodCatLookupId ? Number(form.prodCatLookupId) : null,
         prodBrandLookupId: form.prodBrandLookupId ? Number(form.prodBrandLookupId) : null,
         productImage: form.productImage.trim() || null,
@@ -881,8 +885,7 @@ export default function MaintainProductPage() {
                   className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-sky-400 focus:outline-none"
                 />
                 <p className="mt-1 text-[11px] text-slate-400">
-                  How many units are on hand at the warehouse. This determines whether the product shows as
-                  Available to Supervisors — it isn't set manually.
+                  How many units are on hand at the warehouse.
                 </p>
                 {form.productQuantity.trim() !== "" &&
                   !Number.isNaN(Number(form.productQuantity)) &&
@@ -891,6 +894,22 @@ export default function MaintainProductPage() {
                       This will be flagged as low stock ({LOW_STOCK_THRESHOLD} units or fewer).
                     </p>
                   )}
+              </div>
+              <div>
+                <label className="mb-1 block text-[11px] font-bold uppercase tracking-wide text-slate-500">
+                  Availability Status *
+                </label>
+                <select
+                  value={form.productStatus}
+                  onChange={(e) => setForm({ ...form, productStatus: e.target.value })}
+                  className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm focus:border-sky-400 focus:outline-none"
+                >
+                  <option value="Available">Available</option>
+                  <option value="Not Available">Not Available</option>
+                </select>
+                <p className="mt-1 text-[11px] text-slate-400">
+                  Controls whether Supervisors can see and order this product.
+                </p>
               </div>
             </div>
 

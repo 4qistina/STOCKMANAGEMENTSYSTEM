@@ -139,7 +139,7 @@ export default function UpdateDeliveryInformationPage() {
 
   function handleSubmit() {
     if (!form.recipientName.trim() || !form.driverId || !form.deliveryDate || !form.deliveredDate) {
-      setFormError("Please fill in delivery date, delivered date, recipient name, and driver.");
+      setFormError("Please fill in required form");
       return;
     }
     setConfirmMessage(`Mark order ${selected?.orderNumber} as Delivered to "${form.recipientName}"?`);

@@ -38,6 +38,10 @@ interface ProductBrand {
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 const CATEGORY_ENDPOINT = `${API_BASE}/api/categories`;
 const BRAND_ENDPOINT = `${API_BASE}/api/brands`;
+const PRODUCT_ENDPOINT = `${API_BASE}/api/products/menu`;
+
+// Case/whitespace-insensitive comparison key for category and brand names
+const normalize = (value?: string) => (value ?? "").trim().toLowerCase();
 
 function ProductCard({ product, index }: { product: Product; index: number }) {
   const cardKey = product.productID ?? `product-index-${index}`;
@@ -175,6 +179,7 @@ function ProductListingContent() {
 
   const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [brands, setBrands] = useState<ProductBrand[]>([]);
+  const [loadingLookups, setLoadingLookups] = useState(true);
 
   // Live search: filters the already-loaded product list as you type, the
   // same way the Update Product Stock page's search works — no Enter/submit
@@ -183,16 +188,16 @@ function ProductListingContent() {
   const [availabilityFilter, setAvailabilityFilter] = useState<AvailabilityFilter>("");
   const [page, setPage] = useState(1);
 
+  // Category and brand are independent: changing one keeps the other.
   function updateFilterParam(name: "category" | "brand", value: string) {
     const params = new URLSearchParams(searchParams.toString());
     if (value) {
       params.set(name, value);
-      // Category and brand are mutually exclusive filters: picking one clears the other.
-      params.delete(name === "category" ? "brand" : "category");
     } else {
       params.delete(name);
     }
-    router.push(`${pathname}?${params.toString()}`);
+    const query = params.toString();
+    router.push(query ? `${pathname}?${query}` : pathname, { scroll: false });
   }
 
   // --- Fetch category/brand lookups ---
@@ -213,6 +218,8 @@ function ProductListingContent() {
         }
       } catch (err) {
         console.error("Failed to load category/brand lookups", err);
+      } finally {
+        if (!cancelled) setLoadingLookups(false);
       }
     }
 
@@ -223,26 +230,14 @@ function ProductListingContent() {
     };
   }, []);
 
-  // --- Fetch Products (category/brand filter server-side; search is live/client-side) ---
+  // --- Fetch all products once; every filter is applied client-side ---
   useEffect(() => {
     if (!user) return;
 
-    async function fetchFilteredProducts() {
+    async function fetchProducts() {
       setLoadingProducts(true);
       try {
-        let endpoint = `${API_BASE}/api/products/menu`;
-
-        const hasServerFilters = activeCategoryId || activeBrandId;
-
-        if (hasServerFilters) {
-          const queryParams = new URLSearchParams();
-          if (activeCategoryId) queryParams.set("category", activeCategoryId);
-          if (activeBrandId) queryParams.set("brand", activeBrandId);
-
-          endpoint = `${API_BASE}/api/products/search?${queryParams.toString()}`;
-        }
-
-        const res = await fetch(endpoint);
+        const res = await fetch(PRODUCT_ENDPOINT);
         if (res.ok) {
           const data = await res.json();
           setProducts(Array.isArray(data) ? data : []);
@@ -257,22 +252,42 @@ function ProductListingContent() {
       }
     }
 
-    fetchFilteredProducts();
-  }, [user, activeCategoryId, activeBrandId]);
+    fetchProducts();
+  }, [user]);
 
-  // Live client-side search filter, applied on top of the server-filtered list
-  const searchedProducts = useMemo(() => {
+  // The URL holds lookup IDs, products hold names, so resolve ID -> name
+  const activeCategoryName =
+    categories.find((c) => c.prodCatLookupId.toString() === activeCategoryId)?.productCategory ??
+    activeCategoryId;
+  const activeBrandName =
+    brands.find((b) => b.prodBrandLookupId.toString() === activeBrandId)?.productBrand ??
+    activeBrandId;
+
+  // Search, category, brand and availability all combine (AND)
+  const filteredProducts = useMemo(() => {
     const q = searchInput.trim().toLowerCase();
     return products.filter((p) => {
       const matchesQuery =
         !q || p.productModel?.toLowerCase().includes(q) || p.productCode?.toLowerCase().includes(q);
+      const matchesCategory =
+        !activeCategoryId || normalize(p.categoryName) === normalize(activeCategoryName ?? "");
+      const matchesBrand =
+        !activeBrandId || normalize(p.brandName) === normalize(activeBrandName ?? "");
       const matchesAvailability =
         !availabilityFilter ||
         (availabilityFilter === "available" && p.productStatus !== "Not Available") ||
         (availabilityFilter === "unavailable" && p.productStatus === "Not Available");
-      return matchesQuery && matchesAvailability;
+      return matchesQuery && matchesCategory && matchesBrand && matchesAvailability;
     });
-  }, [products, searchInput, availabilityFilter]);
+  }, [
+    products,
+    searchInput,
+    availabilityFilter,
+    activeCategoryId,
+    activeCategoryName,
+    activeBrandId,
+    activeBrandName,
+  ]);
 
   useEffect(() => {
     setPage(1);
@@ -299,24 +314,21 @@ function ProductListingContent() {
     availabilityFilter
   );
 
-  const activeCategoryName =
-    categories.find((c) => c.prodCatLookupId.toString() === activeCategoryId)?.productCategory ??
-    activeCategoryId;
-  const activeBrandName =
-    brands.find((b) => b.prodBrandLookupId.toString() === activeBrandId)?.productBrand ??
-    activeBrandId;
+  // Wait for lookups too when the URL already carries a category/brand
+  const isLoading =
+    loadingProducts || (loadingLookups && !!(activeCategoryId || activeBrandId));
 
   // Three-tier grouping, in display priority order:
   //   1. In Stock       — available status AND productQuantity > 0
   //   2. Out of Stock    — available status BUT productQuantity === 0
   //   3. Not Available   — productStatus === "Not Available" (regardless of quantity)
-  const inStockProducts = searchedProducts.filter(
+  const inStockProducts = filteredProducts.filter(
     (p) => p.productStatus !== "Not Available" && (p.productQuantity ?? 0) > 0
   );
-  const outOfStockProducts = searchedProducts.filter(
+  const outOfStockProducts = filteredProducts.filter(
     (p) => p.productStatus !== "Not Available" && (p.productQuantity ?? 0) === 0
   );
-  const notAvailableProducts = searchedProducts.filter(
+  const notAvailableProducts = filteredProducts.filter(
     (p) => p.productStatus === "Not Available"
   );
 
@@ -454,7 +466,7 @@ function ProductListingContent() {
         )}
 
         {/* Product Catalog Grid */}
-        {loadingProducts ? (
+        {isLoading ? (
           <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
             {Array.from({ length: 8 }).map((_, i) => (
               <div

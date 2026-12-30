@@ -16,4 +16,6 @@ frontend/my-app/.next/
 .DS_Store
 Thumbs.db
 
-.env
+*.env
+
+*.zip
